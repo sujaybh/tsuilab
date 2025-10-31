@@ -1,0 +1,406 @@
+{% extends "base.html" %}
+
+{% block title %}Deposition Simulator - Tsui Lab{% endblock %}
+
+{% block content %}
+<style>
+/* Ensure content is visible even if external CSS fails */
+body { font-family: sans-serif; }
+.simulator-container { display: block; }
+.log-entry {
+    padding: 8px;
+    margin: 4px 0;
+    background: #f5f5f5;
+    border-left: 3px solid #007bff;
+    font-family: monospace;
+    font-size: 0.9em;
+}
+.log-entry.state {
+    background: #e8f4f8;
+    border-left-color: #17a2b8;
+    margin-left: 20px;
+}
+.result-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 15px;
+    margin-bottom: 20px;
+}
+.result-item {
+    padding: 15px;
+    background: #f8f9fa;
+    border-radius: 5px;
+}
+.result-section {
+    margin-top: 20px;
+    padding: 15px;
+    background: white;
+    border: 1px solid #dee2e6;
+    border-radius: 5px;
+}
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 10px;
+}
+.stat-item {
+    padding: 10px;
+    background: #e9ecef;
+    border-radius: 3px;
+}
+.efficiency-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+}
+.metric-card {
+    padding: 12px;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    border-radius: 5px;
+    text-align: center;
+}
+.metric-value {
+    font-size: 1.5em;
+    font-weight: bold;
+    margin-top: 5px;
+}
+</style>
+<div class="simulator-container">
+    <div class="simulator-sidebar">
+        <h2>Simulation Type</h2>
+        <ul class="simulator-menu">
+            <li>
+                <button class="simulator-option active" data-type="single">
+                    Single Simulator
+                </button>
+            </li>
+            <li>
+                <button class="simulator-option" data-type="greedy-insertion">
+                    Greedy Insertion Simulator
+                </button>
+            </li>
+            <li>
+                <button class="simulator-option" data-type="brute-force">
+                    Brute Force Simulator
+                </button>
+            </li>
+            <li>
+                <button class="simulator-option" data-type="greedy-cosine">
+                    Greedy Cosine Simulator
+                </button>
+            </li>
+        </ul>
+    </div>
+
+    <div class="simulator-main">
+        <div class="simulator-header">
+            <h1 id="simulator-title">Single Simulator</h1>
+            <p id="simulator-description">Optimize crystal genome epitaxy deposition scheduling using parallel beam search.</p>
+        </div>
+
+        <div class="simulator-form">
+            <div class="form-group">
+                <label for="genome-input">Genome Sequences</label>
+                <textarea
+                    id="genome-input"
+                    rows="8"
+                    placeholder="Enter genome sequences (one per line):&#10;G1: Mn-Co-Al-Co&#10;G2: Fe-Ni-Cu&#10;G3: Ti-Zr-Hf"
+                ></textarea>
+                <small class="form-hint">Format: ID: Element1-Element2-Element3</small>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="pattern-length">Pattern Length</label>
+                    <input type="number" id="pattern-length" value="5" min="1" max="100">
+                </div>
+                <div class="form-group">
+                    <label for="num-strips">Number of Strips</label>
+                    <input type="number" id="num-strips" value="5" min="1" max="20">
+                </div>
+                <div class="form-group">
+                    <label for="beam-width">Beam Width</label>
+                    <input type="number" id="beam-width" value="3" min="1" max="10">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="save-results">
+                    <span>Save results to database</span>
+                </label>
+            </div>
+
+            <div class="form-actions">
+                <button id="simulate-btn" class="btn btn-primary">Simulate</button>
+                <button id="clear-btn" class="btn btn-secondary">Clear</button>
+            </div>
+        </div>
+
+        <div id="results-container" class="results-container" style="display: none;">
+            <h2>Simulation Results</h2>
+            <div id="loading" class="loading" style="display: none;">
+                <div class="spinner"></div>
+                <p>Running simulation...</p>
+            </div>
+            <div id="results-content"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentSimulationType = 'single';
+
+// Simulator type selection
+document.querySelectorAll('.simulator-option').forEach(btn => {
+    btn.addEventListener('click', function() {
+        document.querySelectorAll('.simulator-option').forEach(b => b.classList.remove('active'));
+        this.classList.add('active');
+        currentSimulationType = this.dataset.type;
+        updateSimulatorInfo(currentSimulationType);
+    });
+});
+
+function updateSimulatorInfo(type) {
+    const titles = {
+        'single': 'Single Simulator',
+        'greedy-insertion': 'Greedy Insertion Simulator',
+        'brute-force': 'Brute Force Simulator',
+        'greedy-cosine': 'Greedy Cosine Simulator'
+    };
+
+    const descriptions = {
+        'single': 'Optimize crystal genome epitaxy deposition scheduling using parallel beam search.',
+        'greedy-insertion': 'Use greedy insertion algorithm for deposition scheduling.',
+        'brute-force': 'Exhaustive search for optimal deposition sequence.',
+        'greedy-cosine': 'Cosine similarity-based greedy algorithm for scheduling.'
+    };
+
+    document.getElementById('simulator-title').textContent = titles[type];
+    document.getElementById('simulator-description').textContent = descriptions[type];
+}
+
+// Simulate button
+document.getElementById('simulate-btn').addEventListener('click', async function() {
+    const genomeInput = document.getElementById('genome-input').value.trim();
+    const patternLength = document.getElementById('pattern-length').value;
+    const numStrips = document.getElementById('num-strips').value;
+    const beamWidth = document.getElementById('beam-width').value;
+    const saveResults = document.getElementById('save-results').checked;
+
+    if (!genomeInput) {
+        alert('Please enter genome sequences');
+        return;
+    }
+
+    // Show loading
+    document.getElementById('results-container').style.display = 'block';
+    document.getElementById('loading').style.display = 'block';
+    document.getElementById('results-content').innerHTML = '';
+
+    try {
+        const response = await fetch(`/api/simulate/${currentSimulationType}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                genome_input: genomeInput,
+                pattern_length: parseInt(patternLength),
+                num_strips: parseInt(numStrips),
+                beam_width: parseInt(beamWidth),
+                save_results: saveResults
+            })
+        });
+
+        const data = await response.json();
+
+        if (data.success) {
+            displayResults(data);
+        } else {
+            displayError(data.error);
+        }
+    } catch (error) {
+        displayError('Failed to connect to server: ' + error.message);
+    } finally {
+        document.getElementById('loading').style.display = 'none';
+    }
+});
+
+// Clear button
+document.getElementById('clear-btn').addEventListener('click', function() {
+    document.getElementById('genome-input').value = '';
+    document.getElementById('results-container').style.display = 'none';
+});
+
+function displayResults(data) {
+    const results = data.results;
+
+    // Format assignment display
+    const assignmentDisplay = results.best_assignment
+        .map((g, i) => `Strip ${i}: Genome ${g !== null ? g : 'Empty'}`)
+        .join('<br>');
+
+    let html = `
+        <div class="result-summary">
+            <div class="result-item">
+                <strong>Minimum Moves:</strong>
+                <div style="font-size: 2em; color: #28a745; margin-top: 10px;">${results.min_moves}</div>
+            </div>
+            <div class="result-item">
+                <strong>Execution Time:</strong>
+                <div style="font-size: 1.5em; margin-top: 10px;">${results.execution_time}s</div>
+            </div>
+            <div class="result-item">
+                <strong>Best Assignment:</strong>
+                <div style="margin-top: 10px; font-size: 0.9em;">${assignmentDisplay}</div>
+            </div>
+        </div>
+    `;
+
+    // Add efficiency metrics if available
+    if (results.efficiency_metrics) {
+        html += `
+            <div class="result-section">
+                <h3>Efficiency Analysis</h3>
+                <div class="efficiency-metrics">
+                    <div class="metric-card">
+                        <div>Speedup vs Serial</div>
+                        <div class="metric-value">${results.efficiency_metrics.speedup_vs_serial}x</div>
+                    </div>
+                    <div class="metric-card">
+                        <div>Efficiency vs Theoretical</div>
+                        <div class="metric-value">${results.efficiency_metrics.efficiency_vs_theoretical}%</div>
+                    </div>
+                    <div class="metric-card">
+                        <div>Serial Processing</div>
+                        <div class="metric-value">${results.efficiency_metrics.serial_processing_moves}</div>
+                    </div>
+                    <div class="metric-card">
+                        <div>Theoretical Minimum</div>
+                        <div class="metric-value">${results.efficiency_metrics.theoretical_minimum_moves}</div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    // Add genome mapping if available
+    if (results.genome_mapping) {
+        html += `
+            <div class="result-section">
+                <h3>Genome Mapping</h3>
+                <div class="stats-grid">
+                    ${results.genome_mapping.map(mapping => `
+                        <div class="stat-item">
+                            <strong>Strip ${mapping.strip_index}:</strong><br>
+                            ${mapping.genome_id !== null
+                                ? `Genome ${mapping.genome_id}<br><small>${mapping.genome_pattern}</small>`
+                                : '<em>Empty</em>'}
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
+    }
+
+    // Add statistics
+    html += `
+        <div class="result-section">
+            <h3>Search Statistics</h3>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <strong>Nodes Explored:</strong><br>
+                    ${results.statistics.nodes_explored.toLocaleString()}
+                </div>
+                <div class="stat-item">
+                    <strong>Moves Pruned:</strong><br>
+                    ${results.statistics.moves_pruned.toLocaleString()}
+                </div>
+                <div class="stat-item">
+                    <strong>Bounds Pruned:</strong><br>
+                    ${results.statistics.bounds_pruned.toLocaleString()}
+                </div>
+                <div class="stat-item">
+                    <strong>Cache Hits:</strong><br>
+                    ${results.statistics.cache_hits.toLocaleString()}
+                </div>
+                <div class="stat-item">
+                    <strong>Max Depth:</strong><br>
+                    ${results.statistics.max_depth_reached}
+                </div>
+            </div>
+        </div>
+    `;
+
+    // Add structured moves if available
+    if (results.structured_moves && results.structured_moves.length > 0) {
+        html += `
+            <div class="result-section">
+                <h3>Deposition Steps (First ${Math.min(50, results.structured_moves.length)} moves)</h3>
+                <div class="operation-log">
+                    ${results.structured_moves.map(move => `
+                        <div class="log-entry">
+                            <strong>Move ${move.move_number}:</strong>
+                            Deposit <strong>${move.element}</strong> on strips
+                            <strong>[${move.strips_deposited.join(', ')}]</strong>
+                            ${move.strips_needed.length > 0
+                                ? `<br><small>✓ Needed by strips: [${move.strips_needed.join(', ')}]</small>`
+                                : ''}
+                            ${move.strips_wasted.length > 0
+                                ? `<br><small>⚠ Wasted on strips: [${move.strips_wasted.join(', ')}]</small>`
+                                : ''}
+                        </div>
+                        ${move.resulting_state ? `
+                            <div class="log-entry state">
+                                ${move.resulting_state.map(s =>
+                                    `Strip ${s.strip}: ${s.sequence}`
+                                ).join(' | ')}
+                            </div>
+                        ` : ''}
+                    `).join('')}
+                </div>
+            </div>
+        `;
+    } else if (results.operation_log && results.operation_log.length > 0) {
+        // Fallback to plain operation log if structured moves aren't available
+        html += `
+            <div class="result-section">
+                <h3>Operation Log (First ${results.operation_log.length} entries)</h3>
+                <div class="operation-log">
+                    ${results.operation_log.map(line => {
+                        const isState = line.trim().startsWith('State:');
+                        return `<div class="log-entry ${isState ? 'state' : ''}">${line}</div>`;
+                    }).join('')}
+                </div>
+            </div>
+        `;
+    }
+
+    if (data.run_id) {
+        html += `
+            <div class="result-item" style="margin-top: 20px; padding: 15px; background: #d4edda; border: 1px solid #c3e6cb; border-radius: 5px;">
+                <strong>✓ Results saved to database</strong><br>
+                <small>Run ID: ${data.run_id}</small>
+            </div>
+        `;
+    }
+
+    document.getElementById('results-content').innerHTML = html;
+}
+
+function displayError(error) {
+    const html = `
+        <div class="error-message" style="padding: 20px; background: #f8d7da; border: 1px solid #f5c6cb; border-radius: 5px; color: #721c24;">
+            <h3>Error</h3>
+            <p>${error}</p>
+        </div>
+    `;
+    document.getElementById('results-content').innerHTML = html;
+}
+</script>
+{% endblock %}

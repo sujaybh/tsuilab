@@ -1,0 +1,268 @@
+{% extends "base.html" %}
+
+{% block title %}Simulation History - Tsui Lab{% endblock %}
+
+{% block content %}
+<style>
+    /* Styling for the History Page - reusing classes from style.css where possible */
+
+    .history-container {
+        padding: 2rem;
+    }
+
+    .history-list {
+        list-style: none;
+        padding: 0;
+    }
+
+    .history-item {
+        background-color: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        margin-bottom: 1rem;
+        transition: all 0.2s;
+        box-shadow: var(--shadow);
+    }
+
+    .history-item:hover {
+        transform: translateY(-2px);
+        box-shadow: var(--shadow-lg);
+    }
+
+    .history-link {
+        display: block;
+        padding: 1.5rem;
+        text-decoration: none;
+        color: var(--text-primary);
+    }
+
+    .item-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 0.5rem;
+    }
+
+    .item-title {
+        font-size: 1.25rem;
+        font-weight: 600;
+        color: var(--primary-color);
+    }
+
+    .item-timestamp {
+        font-size: 0.875rem;
+        color: var(--text-secondary);
+    }
+
+    .item-details {
+        font-size: 0.9375rem;
+        color: var(--text-secondary);
+    }
+
+    .notes-snippet {
+        margin-top: 0.5rem;
+        font-style: italic;
+        color: var(--text-secondary);
+        border-left: 3px solid #64748b;
+        padding-left: 10px;
+    }
+
+    .no-runs {
+        text-align: center;
+        padding: 3rem;
+        font-size: 1.125rem;
+        color: var(--text-secondary);
+        background-color: var(--background);
+        border-radius: 8px;
+    }
+
+    /* Styles for the detail view */
+    .detail-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 1.5rem;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 1rem;
+    }
+
+    .detail-header h1 {
+        font-size: 2rem;
+    }
+
+    .detail-header a {
+        text-decoration: none;
+    }
+
+    .detail-data-box {
+        background-color: var(--background);
+        border-radius: 8px;
+        padding: 1rem;
+        margin-bottom: 1.5rem;
+    }
+
+    .detail-data-box h3 {
+        font-size: 1.125rem;
+        margin-bottom: 0.75rem;
+        color: var(--text-primary);
+    }
+
+    .detail-data-box pre {
+        white-space: pre-wrap;
+        word-break: break-all;
+        font-family: 'Courier New', monospace;
+        font-size: 0.875rem;
+        line-height: 1.4;
+        color: var(--text-secondary);
+        background: white;
+        padding: 10px;
+        border-radius: 5px;
+        border: 1px solid #dee2e6;
+    }
+
+    .result-section {
+        margin-top: 0; /* Override simulator.html style */
+    }
+</style>
+
+<div class="history-container simulator-main">
+    {% if run_id %}
+    <div class="detail-header">
+        <h1>Run #{{ run.id }} - {{ run.simulation_type | upper }} Details</h1>
+        <a href="{{ url_for('history_list') }}" class="btn btn-secondary">← Back to History</a>
+    </div>
+
+    <div class="detail-data-box">
+        <h3>Run Metadata</h3>
+        <p><strong>Simulation Type:</strong> {{ run.simulation_type }}</p>
+        <p><strong>Timestamp:</strong> {{ run.timestamp }}</p>
+        {% if run.notes %}
+            <p><strong>Notes:</strong> {{ run.notes }}</p>
+        {% endif %}
+    </div>
+
+    <div class="detail-data-box">
+        <h3>Input Data</h3>
+        <pre>{{ run.input_data | tojson(indent=2) }}</pre>
+    </div>
+
+    <div id="results-content">
+        {% set results = run.results %}
+        {% set assignment_display = results.best_assignment | default([]) | map('default', 'Empty') | join(', ') %}
+
+        <div class="result-summary" style="grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));">
+            <div class="result-item" style="border-left-color: var(--primary-color);">
+                <strong>Minimum Moves:</strong>
+                <div style="font-size: 2em; color: var(--success); margin-top: 10px;">{{ results.min_moves | default('N/A') }}</div>
+            </div>
+            <div class="result-item" style="border-left-color: var(--primary-color);">
+                <strong>Execution Time:</strong>
+                <div style="font-size: 1.5em; margin-top: 10px;">{{ results.execution_time | default('N/A') }}s</div>
+            </div>
+            <div class="result-item" style="border-left-color: var(--primary-color);">
+                <strong>Best Assignment (Strip index: Genome ID):</strong>
+                <div style="margin-top: 10px; font-size: 0.9em;">
+                    {% for genome_id in results.best_assignment | default([]) %}
+                        Strip {{ loop.index0 }}: Genome {{ genome_id if genome_id is not none else 'Empty' }}<br>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        {% if results.efficiency_metrics %}
+            <div class="result-section">
+                <h3>Efficiency Analysis</h3>
+                <div class="efficiency-metrics">
+                    <div class="metric-card">
+                        <div>Speedup vs Serial</div>
+                        <div class="metric-value">{{ results.efficiency_metrics.speedup_vs_serial | default('N/A') }}x</div>
+                    </div>
+                    <div class="metric-card">
+                        <div>Efficiency vs Theoretical</div>
+                        <div class="metric-value">{{ results.efficiency_metrics.efficiency_vs_theoretical | default('N/A') }}%</div>
+                    </div>
+                    <div class="metric-card">
+                        <div>Serial Processing</div>
+                        <div class="metric-value">{{ results.efficiency_metrics.serial_processing_moves | default('N/A') }}</div>
+                    </div>
+                    <div class="metric-card">
+                        <div>Theoretical Minimum</div>
+                        <div class="metric-value">{{ results.efficiency_metrics.theoretical_minimum_moves | default('N/A') }}</div>
+                    </div>
+                </div>
+            </div>
+        {% endif %}
+
+        {% if results.statistics %}
+            <div class="result-section">
+                <h3>Search Statistics</h3>
+                <div class="stats-grid">
+                    <div class="stat-item"><strong>Nodes Explored:</strong><br>{{ results.statistics.nodes_explored | default('N/A') | to_comma_separated }}</div>
+                    <div class="stat-item"><strong>Moves Pruned:</strong><br>{{ results.statistics.moves_pruned | default('N/A') | to_comma_separated }}</div>
+                    <div class="stat-item"><strong>Bounds Pruned:</strong><br>{{ results.statistics.bounds_pruned | default('N/A') | to_comma_separated }}</div>
+                    <div class="stat-item"><strong>Cache Hits:</strong><br>{{ results.statistics.cache_hits | default('N/A') | to_comma_separated }}</div>
+                    <div class="stat-item"><strong>Max Depth:</strong><br>{{ results.statistics.max_depth_reached | default('N/A') }}</div>
+                </div>
+            </div>
+        {% endif %}
+
+        {% if files | length > 0 %}
+            <div class="result-section">
+                <h3>Associated Output Files</h3>
+                <div class="stats-grid">
+                    {% for file in files %}
+                        <div class="stat-item">
+                            <strong>{{ file.filename }} ({{ file.file_type | upper | default('TEXT') }})</strong><br>
+                            <small>ID: {{ file.id }}</small>
+                            <pre style="max-height: 150px; overflow-y: scroll;">{{ file.content }}</pre>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+        {% endif %}
+
+        {% if not results.efficiency_metrics and not results.statistics %}
+            <div class="detail-data-box">
+                <h3>Raw Results Data</h3>
+                <pre>{{ results | tojson(indent=2) }}</pre>
+            </div>
+        {% endif %}
+
+    </div>
+
+
+    {% else %}
+    <h2>Simulation Run History (Latest {{ history | length }} Runs)</h2>
+    <div style="height: 1px; background-color: var(--border); margin-bottom: 1rem;"></div>
+
+    {% if history %}
+        <ul class="history-list">
+            {% for run in history %}
+            <li class="history-item">
+                <a href="{{ url_for('history_detail', run_id=run.id) }}" class="history-link">
+                    <div class="item-header">
+                        <div class="item-title">{{ run.simulation_type | upper }} Simulation (#{{ run.id }})</div>
+                        <div class="item-timestamp">Run on: {{ run.timestamp }}</div>
+                    </div>
+                    <div class="item-details">
+                        Min Moves: <strong>{{ run.results.min_moves | default('N/A') }}</strong> |
+                        Time: <strong>{{ run.results.execution_time | default('N/A') }}s</strong> |
+                        Input Genomes: <strong>{{ run.input_data.genome_input | default('') | count_genomes }}</strong>
+                    </div>
+                    {% if run.notes %}
+                        <div class="notes-snippet">Notes: {{ run.notes | truncate(70, True) }}</div>
+                    {% endif %}
+                </a>
+            </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <div class="no-runs">
+            No simulation runs found in the database. Run a simulation to see history!
+        </div>
+    {% endif %}
+
+    {% endif %}
+
+</div>
+{% endblock %}
